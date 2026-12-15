@@ -578,6 +578,38 @@ test('throws error when package manager binary is missing', async () => {
   }
 })
 
+test('compares Yarn PnP project targets across the update', async () => {
+  let dir = await chdir('update-yarn-v2', 'package.json', 'yarn.lock')
+  await writeFile(join(dir, '.pnp.cjs'), '')
+  let binDir = join(dir, 'bin')
+  await mkdir(binDir)
+  if (process.platform === 'win32') {
+    await writeFile(join(binDir, YARN_CMD + '.cmd'), '@node yarn.cjs %*\n')
+  } else {
+    await writeFile(join(binDir, YARN_CMD), '#!/bin/sh\nnode yarn.cjs "$@"\n', {
+      mode: 0o755
+    })
+  }
+  await writeFile(
+    join(dir, 'yarn.cjs'),
+    `let { existsSync, writeFileSync } = require('node:fs')
+let cmd = process.argv[2]
+if (cmd === 'npm') console.log('{"version":"1.0.30001833"}')
+if (cmd === 'up') writeFileSync('updated', '')
+if (cmd === 'node') {
+  let target = existsSync('updated') ? 'chrome 159' : 'chrome 142'
+  console.log(JSON.stringify([target, 'firefox 140']))
+}`
+  )
+  let oldPath = process.env.PATH
+  try {
+    process.env.PATH = binDir + delimiter + oldPath
+    match(runUpdate(), 'Target browser changes:\n- chrome 142\n+ chrome 159\n')
+  } finally {
+    process.env.PATH = oldPath
+  }
+})
+
 // Shadow yarn on PATH with a fake that reports a Berry version, so index.js
 // hits the classic/Berry mismatch before ever running the v1-only `yarn info`.
 // Unlike the `#!/bin/sh` shims below, this one runs on Windows too: cmd.exe

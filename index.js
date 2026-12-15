@@ -140,13 +140,23 @@ function getYarnMajor() {
   return Number(version.split('.')[0])
 }
 
-function getBrowsers() {
-  let browserslist = require('browserslist')
-  return browserslist().reduce((result, entry) => {
-    if (!result[entry[0]]) {
-      result[entry[0]] = []
+function getBrowsers(yarnPnp) {
+  // yarn dlx runs in a temporary project. Ask the real project each time so
+  // the second read also picks up the new PnP map and caniuse-lite data.
+  let targets = yarnPnp
+    ? JSON.parse(
+        execSync(
+          YARN_CMD + ` node -p "JSON.stringify(require('browserslist')())"`,
+          { encoding: 'utf8', stdio: 'pipe' }
+        )
+      )
+    : require('browserslist')()
+  return targets.reduce((result, entry) => {
+    let [name, version] = entry.split(' ')
+    if (!result[name]) {
+      result[name] = []
     }
-    result[entry[0]].push(entry[1])
+    result[name].push(version)
     return result
   }, {})
 }
@@ -642,10 +652,14 @@ module.exports = function updateDB(print = defaultPrint) {
   let lock = detectLockfile()
   let latest = getLatestInfo(lock)
 
+  let yarnPnp =
+    lock.mode === 'yarn' &&
+    lock.version === 2 &&
+    existsSync(join(dirname(lock.file), '.pnp.cjs'))
   let listError
   let oldList
   try {
-    oldList = getBrowsers()
+    oldList = getBrowsers(yarnPnp)
   } catch (e) {
     listError = e
   }
@@ -678,7 +692,7 @@ module.exports = function updateDB(print = defaultPrint) {
   let newList
   if (!listError) {
     try {
-      newList = getBrowsers()
+      newList = getBrowsers(yarnPnp)
     } catch (e) /* c8 ignore start */ {
       listError = e
     } /* c8 ignore end */
