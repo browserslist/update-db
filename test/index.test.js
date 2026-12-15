@@ -578,6 +578,34 @@ test('throws error when package manager binary is missing', async () => {
   }
 })
 
+test('skips the browser diff for Yarn PnP projects', async () => {
+  let dir = await chdir('update-yarn-v2', 'package.json', 'yarn.lock')
+  await writeFile(join(dir, '.pnp.cjs'), '')
+  let binDir = join(dir, 'bin')
+  await mkdir(binDir)
+  let info = '{"version":"1.0.30001833"}'
+  if (process.platform === 'win32') {
+    await writeFile(join(binDir, YARN_CMD + '.cmd'), '@echo ' + info + '\n')
+  } else {
+    await writeFile(join(binDir, YARN_CMD), "#!/bin/sh\necho '" + info + "'\n", {
+      mode: 0o755
+    })
+  }
+  let oldPath = process.env.PATH
+  try {
+    process.env.PATH = binDir + delimiter + oldPath
+    equal(
+      runUpdate(),
+      'Registry latest:         1.0.30001833\n' +
+        'Updating caniuse-lite version\n' +
+        `$ ${YARN_CMD} up -R caniuse-lite baseline-browser-mapping\n` +
+        'caniuse-lite has been successfully updated\n'
+    )
+  } finally {
+    process.env.PATH = oldPath
+  }
+})
+
 // Shadow yarn on PATH with a fake that reports a Berry version, so index.js
 // hits the classic/Berry mismatch before ever running the v1-only `yarn info`.
 // Unlike the `#!/bin/sh` shims below, this one runs on Windows too: cmd.exe

@@ -642,10 +642,15 @@ module.exports = function updateDB(print = defaultPrint) {
   let lock = detectLockfile()
   let latest = getLatestInfo(lock)
 
+  // yarn dlx can resolve Browserslist from a temporary PnP project.
+  let skipDiff =
+    lock.mode === 'yarn' &&
+    lock.version === 2 &&
+    existsSync(join(dirname(lock.file), '.pnp.cjs'))
   let listError
   let oldList
   try {
-    oldList = getBrowsers()
+    if (!skipDiff) oldList = getBrowsers()
   } catch (e) {
     listError = e
   }
@@ -674,6 +679,8 @@ module.exports = function updateDB(print = defaultPrint) {
   }
 
   print('caniuse-lite has been successfully updated\n')
+
+  if (skipDiff) return
 
   let newList
   if (!listError) {
