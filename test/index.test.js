@@ -578,33 +578,29 @@ test('throws error when package manager binary is missing', async () => {
   }
 })
 
-test('compares Yarn PnP project targets across the update', async () => {
+test('skips the browser diff for Yarn PnP projects', async () => {
   let dir = await chdir('update-yarn-v2', 'package.json', 'yarn.lock')
   await writeFile(join(dir, '.pnp.cjs'), '')
   let binDir = join(dir, 'bin')
   await mkdir(binDir)
+  let info = '{"version":"1.0.30001833"}'
   if (process.platform === 'win32') {
-    await writeFile(join(binDir, YARN_CMD + '.cmd'), '@node yarn.cjs %*\n')
+    await writeFile(join(binDir, YARN_CMD + '.cmd'), '@echo ' + info + '\n')
   } else {
-    await writeFile(join(binDir, YARN_CMD), '#!/bin/sh\nnode yarn.cjs "$@"\n', {
+    await writeFile(join(binDir, YARN_CMD), "#!/bin/sh\necho '" + info + "'\n", {
       mode: 0o755
     })
   }
-  await writeFile(
-    join(dir, 'yarn.cjs'),
-    `let { existsSync, writeFileSync } = require('node:fs')
-let cmd = process.argv[2]
-if (cmd === 'npm') console.log('{"version":"1.0.30001833"}')
-if (cmd === 'up') writeFileSync('updated', '')
-if (cmd === 'node') {
-  let target = existsSync('updated') ? 'chrome 159' : 'chrome 142'
-  console.log(JSON.stringify([target, 'firefox 140']))
-}`
-  )
   let oldPath = process.env.PATH
   try {
     process.env.PATH = binDir + delimiter + oldPath
-    match(runUpdate(), 'Target browser changes:\n- chrome 142\n+ chrome 159\n')
+    equal(
+      runUpdate(),
+      'Registry latest:         1.0.30001833\n' +
+        'Updating caniuse-lite version\n' +
+        `$ ${YARN_CMD} up -R caniuse-lite baseline-browser-mapping\n` +
+        'caniuse-lite has been successfully updated\n'
+    )
   } finally {
     process.env.PATH = oldPath
   }
