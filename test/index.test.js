@@ -568,11 +568,14 @@ if (aubeInstalled) {
 }
 
 test('throws error when package manager binary is missing', async () => {
-  await chdir('update-bun', 'package.json', 'bun.lockb')
+  let dir = await chdir('update-bun', 'package.json', 'bun.lockb')
   let oldPath = process.env.PATH
   try {
     process.env.PATH = ''
-    throws(() => updateDb(), /Cannot find bun binary in PATH/)
+    throws(runUpdate, /from bun\.lockb\. Cannot find bun binary in PATH/)
+
+    await writeFile(join(dir, 'bun.lock'), '')
+    throws(runUpdate, /from bun\.lock\. Cannot find bun binary in PATH/)
   } finally {
     process.env.PATH = oldPath
   }
