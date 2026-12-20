@@ -1,7 +1,7 @@
 let { execFileSync, execSync } = require('child_process')
 let escalade = require('escalade/sync')
 let { existsSync, readFileSync, unlinkSync, writeFileSync } = require('fs')
-let { dirname, join } = require('path')
+let { basename, dirname, join } = require('path')
 let pico = require('picocolors')
 
 let { detectEOL, detectIndent } = require('./utils')
@@ -49,8 +49,10 @@ function detectLockfile() {
     return { file: lockfileAube, mode: 'aube' }
   } else if (existsSync(lockfilePnpm)) {
     return { file: lockfilePnpm, mode: 'pnpm' }
-  } else if (existsSync(lockfileBun) || existsSync(lockfileBunBinary)) {
+  } else if (existsSync(lockfileBun)) {
     return { file: lockfileBun, mode: 'bun' }
+  } else if (existsSync(lockfileBunBinary)) {
+    return { file: lockfileBunBinary, mode: 'bun' }
   } else if (existsSync(lockfileNpm)) {
     return { file: lockfileNpm, mode: 'npm' }
   } else if (existsSync(lockfileYarn)) {
@@ -124,11 +126,9 @@ function getLatestInfo(lock) {
       missingOnWindows.test(commandErrorText(e))
     ) {
       throw new BrowserslistUpdateError(
-        'Cannot find ' +
-          lock.mode +
-          ' binary in PATH. Please install ' +
-          lock.mode +
-          ' or run updates manually.'
+        `Detected ${lock.mode} from ${basename(lock.file)}. ` +
+          `Cannot find ${binary} binary in PATH. ` +
+          `Please install ${lock.mode} or run updates manually.`
       )
     }
     throw e
