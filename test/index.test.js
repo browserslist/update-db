@@ -166,10 +166,7 @@ test('shows target browser changes', async () => {
     'package-lock.json'
   )
 
-  match(
-    runUpdate(),
-    /(Target browser changes:\n([+-] \w+ [\d.-]+\n)+)|(No target browser changes)/
-  )
+  match(runUpdate(), /Target browser changes:\n([+-] \w+ [\d.-]+\n)+/)
 
   let lock = JSON.parse(await readFile(join(dir, 'package-lock.json')))
   equal(lock.dependencies['caniuse-lite'].version, caniuse.version)

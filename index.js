@@ -141,14 +141,30 @@ function getYarnMajor() {
 }
 
 function getBrowsers() {
-  let browserslist = require('browserslist')
-  return browserslist().reduce((result, entry) => {
-    if (!result[entry[0]]) {
-      result[entry[0]] = []
-    }
-    result[entry[0]].push(entry[1])
-    return result
-  }, {})
+  let ours = []
+  try {
+    ours.push(require.resolve('browserslist'))
+  } catch /* c8 ignore start */ {
+    // Without the project's Browserslist, the child process will throw
+  } /* c8 ignore end */
+  // Bun and Deno are started by their own binary, so they run Node for this
+  let runtime =
+    process.versions.bun || process.versions.deno ? 'node' : process.execPath
+  // Browserslist runs in a new process. A process that has already loaded
+  // caniuse-lite keeps the old data after the update.
+  let script = join(__dirname, 'list-browsers.js')
+  let output = execFileSync(runtime, [script, ...ours], {
+    stdio: ['ignore', 'pipe', 'pipe']
+  })
+  return JSON.parse(output.toString())
+    .map(entry => entry.split(' '))
+    .reduce((result, entry) => {
+      if (!result[entry[0]]) {
+        result[entry[0]] = []
+      }
+      result[entry[0]].push(entry[1])
+      return result
+    }, {})
 }
 
 function diffBrowsers(old, current) {
