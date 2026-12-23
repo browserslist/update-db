@@ -140,15 +140,41 @@ function getYarnMajor() {
   return Number(version.split('.')[0])
 }
 
-function getBrowsers() {
-  let browserslist = require('browserslist')
-  return browserslist().reduce((result, entry) => {
-    if (!result[entry[0]]) {
-      result[entry[0]] = []
-    }
-    result[entry[0]].push(entry[1])
-    return result
-  }, {})
+function runBrowserslist(lock) {
+  let packageDir = dirname(lock.file)
+
+  if (lock.mode === 'yarn' && existsSync(join(packageDir, '.pnp.cjs'))) {
+    let pkg = JSON.parse(readFileSync(join(packageDir, 'package.json')))
+    let dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
+    if (!dependencies.browserslist) return undefined
+    return execSync(YARN_CMD + ' run --binaries-only browserslist', {
+      stdio: 'pipe'
+    }).toString()
+  }
+
+  let modules = join(packageDir, 'node_modules')
+  let cli = [
+    join(modules, 'browserslist', 'cli.js'),
+    join(modules, '.' + lock.mode, 'node_modules', 'browserslist', 'cli.js')
+  ].find(path => existsSync(path))
+  if (!cli) return undefined
+  return execFileSync(process.execPath, [cli], { stdio: 'pipe' }).toString()
+}
+
+function getBrowsers(lock) {
+  let output = runBrowserslist(lock)
+  if (output === undefined) return undefined
+  return output
+    .split('\n')
+    .filter(line => line !== '')
+    .reduce((result, line) => {
+      let [browser, version] = line.split(' ')
+      if (!result[browser]) {
+        result[browser] = []
+      }
+      result[browser].push(version)
+      return result
+    }, {})
 }
 
 function diffBrowsers(old, current) {
@@ -642,15 +668,10 @@ module.exports = function updateDB(print = defaultPrint) {
   let lock = detectLockfile()
   let latest = getLatestInfo(lock)
 
-  // yarn dlx can resolve Browserslist from a temporary PnP project.
-  let skipDiff =
-    lock.mode === 'yarn' &&
-    lock.version === 2 &&
-    existsSync(join(dirname(lock.file), '.pnp.cjs'))
   let listError
   let oldList
   try {
-    if (!skipDiff) oldList = getBrowsers()
+    oldList = getBrowsers(lock)
   } catch (e) {
     listError = e
   }
@@ -680,33 +701,29 @@ module.exports = function updateDB(print = defaultPrint) {
 
   print('caniuse-lite has been successfully updated\n')
 
-  if (skipDiff) return
-
   let newList
-  if (!listError) {
+  if (oldList) {
     try {
-      newList = getBrowsers()
+      newList = getBrowsers(lock)
     } catch (e) /* c8 ignore start */ {
       listError = e
     } /* c8 ignore end */
   }
 
   if (listError) {
-    if (listError.message.includes("Cannot find module 'browserslist'")) {
-      print(
-        pico.gray(
-          'Install `browserslist` to your direct dependencies ' +
-            'to see target browser changes\n'
-        )
+    print(
+      pico.gray(
+        'Problem with browser list retrieval.\n' +
+          'Target browser changes won’t be shown.\n'
       )
-    } else {
-      print(
-        pico.gray(
-          'Problem with browser list retrieval.\n' +
-            'Target browser changes won’t be shown.\n'
-        )
+    )
+  } else if (!oldList || !newList) {
+    print(
+      pico.gray(
+        'Install `browserslist` to your direct dependencies ' +
+          'to see target browser changes\n'
       )
-    }
+    )
   } else {
     let changes = diffBrowsers(oldList, newList)
     if (changes) {

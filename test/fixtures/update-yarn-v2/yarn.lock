@@ -625,6 +625,7 @@ __metadata:
   resolution: "root-workspace-0b6124@workspace:."
   dependencies:
     autoprefixer: ^9.7.4
+    browserslist: ^4.8.3
     postcss-preset-env: ^6.7.0
     qs: ^6.6.0
   languageName: unknown

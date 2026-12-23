@@ -1,5 +1,6 @@
 let { execSync } = require('node:child_process')
 let { randomUUID } = require('node:crypto')
+let { existsSync } = require('node:fs')
 let { copyFile, mkdir, readFile, rm, writeFile } = require('node:fs/promises')
 let { tmpdir } = require('node:os')
 let { delimiter, join } = require('node:path')
@@ -86,12 +87,19 @@ function runUpdate() {
   return out
 }
 
+function checkBrowsersDiff(out) {
+  match(out, '\nTarget browser changes:\n')
+  match(out, /\n- chrome \d+\n/)
+  match(out, /\n\+ chrome \d+\n/)
+}
+
 function checkRunUpdateContents(installedVersions, system) {
   let addCmd = system + (system === 'yarn' ? ' add -W' : ' install')
   let rmCmd = system + (system === 'yarn' ? ' remove -W' : ' uninstall')
 
+  let out = runUpdate()
   match(
-    runUpdate(),
+    out,
     `Registry latest:         ${caniuse.version}\n` +
       'Installed version' +
       (installedVersions.indexOf(',') !== -1 ? 's:     ' : ':      ') +
@@ -103,6 +111,7 @@ function checkRunUpdateContents(installedVersions, system) {
       `$ ${rmCmd} caniuse-lite baseline-browser-mapping\n` +
       'caniuse-lite has been successfully updated\n'
   )
+  return out
 }
 
 function checkRunUpdateNoChanges() {
@@ -166,13 +175,14 @@ test('shows target browser changes', async () => {
     'package-lock.json'
   )
 
-  match(
-    runUpdate(),
-    /(Target browser changes:\n([+-] \w+ [\d.-]+\n)+)|(No target browser changes)/
-  )
+  execSync('npm ci --ignore-scripts')
+
+  checkBrowsersDiff(runUpdate())
 
   let lock = JSON.parse(await readFile(join(dir, 'package-lock.json')))
   equal(lock.dependencies['caniuse-lite'].version, caniuse.version)
+
+  match(runUpdate(), '\nNo target browser changes\n')
 })
 
 test("shows an error when browsers list can't be retrieved", async () => {
@@ -181,6 +191,7 @@ test("shows an error when browsers list can't be retrieved", async () => {
     'package.json',
     'package-lock.json'
   )
+  execSync('npm ci --ignore-scripts')
 
   match(
     runUpdate(),
@@ -194,7 +205,11 @@ test("shows an error when browsers list can't be retrieved", async () => {
 
 test('updates caniuse-lite without previous version', async () => {
   let dir = await chdir('update-missing', 'package.json', 'package-lock.json')
-  checkRunUpdateContents('none', 'npm')
+  match(
+    checkRunUpdateContents('none', 'npm'),
+    'Install `browserslist` to your direct dependencies ' +
+      'to see target browser changes\n'
+  )
 
   let lock = JSON.parse(await readFile(join(dir, 'package-lock.json')))
   equal(lock.dependencies['caniuse-lite'], undefined)
@@ -250,7 +265,8 @@ test('skips the npm-shrinkwrap update if caniuse-lite is up to date', async () =
 if (yarnInstalled) {
   test('updates caniuse-lite for yarn', async () => {
     let dir = await chdir('update-yarn', 'package.json', 'yarn.lock')
-    checkRunUpdateContents('1.0.30001035', 'yarn')
+    execSync(YARN_CMD + ' install --frozen-lockfile')
+    checkBrowsersDiff(checkRunUpdateContents('1.0.30001035', 'yarn'))
     checkYarnLockfile(dir)
   })
 
@@ -289,9 +305,13 @@ if (yarnInstalled) {
       // Without it Yarn will skip caniuse-lite releases younger than
       // npmMinimalAgeGate, while `yarn npm info` still reports them as the latest
       execSync(YARN_CMD + ' config set npmMinimalAgeGate 0')
+      execSync(YARN_CMD + ' install --no-immutable')
+      ok(existsSync(join(dir, '.pnp.cjs')))
 
+      let out = runUpdate()
+      checkBrowsersDiff(out)
       match(
-        runUpdate(),
+        out,
         `Registry latest:         ${caniuse.version}\n` +
           'Updating caniuse-lite version\n' +
           '$ yarn up -R caniuse-lite baseline-browser-mapping\n' +
@@ -344,7 +364,7 @@ test('updates caniuse-lite for pnpm', async () => {
   // pnpm reads lockfiles only from a narrow range of its own versions,
   // so generate the fixture's lockfile with the pnpm we test against
   await writePnpmConfig(dir, OLD_CANIUSE)
-  execSync('pnpm install --lockfile-only')
+  execSync('pnpm install --no-frozen-lockfile')
   await writePnpmConfig(dir, null)
   await unpinPnpmLockfile(dir, OLD_CANIUSE)
 
@@ -352,6 +372,7 @@ test('updates caniuse-lite for pnpm', async () => {
   match(out, `Registry latest:         ${caniuse.version}\n`)
   match(out, '$ pnpm up --depth=9999 --no-save caniuse-lite')
   match(out, 'caniuse-lite has been successfully updated\n')
+  checkBrowsersDiff(out)
 
   let lock = (await readFile(join(dir, 'pnpm-lock.yaml'))).toString()
   ok(
@@ -459,9 +480,12 @@ if (bunInstalled) {
   test('updates caniuse-lite for bun', async () => {
     let dir = await chdir('update-bun', 'package.json', 'bun.lockb')
     let pkgBefore = (await readFile(join(dir, 'package.json'))).toString()
+    execSync('bun install --frozen-lockfile')
 
+    let out = runUpdate()
+    checkBrowsersDiff(out)
     match(
-      runUpdate(),
+      out,
       `Registry latest:         ${caniuse.version}\n` +
         'Updating caniuse-lite version\n' +
         '$ bun install (with a temporary caniuse-lite override)\n' +
@@ -576,34 +600,6 @@ test('throws error when package manager binary is missing', async () => {
 
     await writeFile(join(dir, 'bun.lock'), '')
     throws(runUpdate, /from bun\.lock\. Cannot find bun binary in PATH/)
-  } finally {
-    process.env.PATH = oldPath
-  }
-})
-
-test('skips the browser diff for Yarn PnP projects', async () => {
-  let dir = await chdir('update-yarn-v2', 'package.json', 'yarn.lock')
-  await writeFile(join(dir, '.pnp.cjs'), '')
-  let binDir = join(dir, 'bin')
-  await mkdir(binDir)
-  let info = '{"version":"1.0.30001833"}'
-  if (process.platform === 'win32') {
-    await writeFile(join(binDir, YARN_CMD + '.cmd'), '@echo ' + info + '\n')
-  } else {
-    await writeFile(join(binDir, YARN_CMD), "#!/bin/sh\necho '" + info + "'\n", {
-      mode: 0o755
-    })
-  }
-  let oldPath = process.env.PATH
-  try {
-    process.env.PATH = binDir + delimiter + oldPath
-    equal(
-      runUpdate(),
-      'Registry latest:         1.0.30001833\n' +
-        'Updating caniuse-lite version\n' +
-        `$ ${YARN_CMD} up -R caniuse-lite baseline-browser-mapping\n` +
-        'caniuse-lite has been successfully updated\n'
-    )
   } finally {
     process.env.PATH = oldPath
   }
