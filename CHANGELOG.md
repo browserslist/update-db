@@ -2,6 +2,11 @@
 
 This project adheres to [Semantic Versioning](http://semver.org/).
 
+## 1.4.1
+
+- Fixed target browser changes output (by @josunghoon53).
+- Improved error message on missing package manager (by @ssyunuss).
+
 ## 1.4.0
 
 - Added aube support (by @alexanderniebuhr).
